@@ -1,0 +1,96 @@
+{
+  "GitHub": {
+    "url": "https://github.com/{}",
+    "regex": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$",
+    "exists": "torvalds",
+    "missing": "zxqwv9182734"
+  },
+  "GitLab": {
+    "url": "https://gitlab.com/{}",
+    "probe": "https://gitlab.com/api/v4/users?username={}",
+    "found_text": "\"username\"",
+    "regex": "^[A-Za-z0-9_.-]{2,255}$",
+    "exists": "torvalds",
+    "missing": "ivan123"
+  },
+  "PyPI": {
+    "url": "https://pypi.org/user/{}/",
+    "found_text": "Profile of",
+    "regex": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+    "exists": "dstufft",
+    "missing": "zxqwv9182734"
+  },
+  "Docker Hub": {
+    "url": "https://hub.docker.com/u/{}",
+    "probe": "https://hub.docker.com/v2/users/{}/",
+    "regex": "^[a-z0-9]{4,30}$",
+    "exists": "docker",
+    "missing": "zxqwv9182734"
+  },
+  "Dev.to": {
+    "url": "https://dev.to/{}",
+    "regex": "^[A-Za-z0-9_]{2,30}$",
+    "exists": "ben",
+    "missing": "zxqwv9182734"
+  },
+  "Habr": {
+    "url": "https://habr.com/ru/users/{}/",
+    "regex": "^[A-Za-z0-9_-]{3,}$",
+    "exists": "alizar",
+    "missing": "zxqwv9182734"
+  },
+  "Hacker News": {
+    "url": "https://news.ycombinator.com/user?id={}",
+    "probe": "https://hacker-news.firebaseio.com/v0/user/{}.json",
+    "found_text": "\"id\"",
+    "regex": "^[A-Za-z0-9_-]{2,15}$",
+    "exists": "pg",
+    "missing": "zxqwv9182734"
+  },
+  "Keybase": {
+    "url": "https://keybase.io/{}",
+    "probe": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={}",
+    "found_text": "\"basics\"",
+    "regex": "^[A-Za-z0-9_]{2,16}$",
+    "exists": "chris",
+    "missing": "zxqwv9182734"
+  },
+  "Codeforces": {
+    "url": "https://codeforces.com/profile/{}",
+    "probe": "https://codeforces.com/api/user.info?handles={}",
+    "missing_codes": [400, 404],
+    "regex": "^[A-Za-z0-9_.-]{3,24}$",
+    "exists": "tourist",
+    "missing": "zxqwv9182734"
+  },
+  "Chess.com": {
+    "url": "https://www.chess.com/member/{}",
+    "probe": "https://api.chess.com/pub/player/{}",
+    "regex": "^[A-Za-z0-9_-]{3,25}$",
+    "exists": "hikaru",
+    "missing": "zxqwv9182734"
+  },
+  "Lichess": {
+    "url": "https://lichess.org/@/{}",
+    "probe": "https://lichess.org/api/user/{}",
+    "regex": "^[A-Za-z0-9_-]{2,20}$",
+    "exists": "thibault",
+    "missing": "zxqwv9182734"
+  },
+  "Steam": {
+   "url": "https://steamcommunity.com/id/{}",
+   "probe": "https://steamcommunity.com/id/{}?xml=1",
+   "missing_text": "The specified profile could not be found",
+   "found_text": "<steamID64>",
+   "regex": "^[A-Za-z0-9_-]{2,32}$",
+   "exists": "gabelogannewell",
+   "missing": "zxqwv9182734"
+  },
+  "Telegram": {
+    "url": "https://t.me/{}",
+    "found_text": "tgme_page_extra",
+    "regex": "^[A-Za-z][A-Za-z0-9_]{4,31}$",
+    "exists": "durov",
+    "missing": "zxqwv9182734"
+  }
+}

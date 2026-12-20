@@ -1,0 +1,83 @@
+{
+  "username": "ivan123",
+  "results": [
+    {
+      "platform": "GitHub",
+      "status": "found",
+      "url": "https://github.com/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "GitLab",
+      "status": "found",
+      "url": "https://gitlab.com/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "PyPI",
+      "status": "found",
+      "url": "https://pypi.org/user/ivan123/",
+      "note": ""
+    },
+    {
+      "platform": "Docker Hub",
+      "status": "found",
+      "url": "https://hub.docker.com/u/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Dev.to",
+      "status": "found",
+      "url": "https://dev.to/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Habr",
+      "status": "found",
+      "url": "https://habr.com/ru/users/ivan123/",
+      "note": ""
+    },
+    {
+      "platform": "Hacker News",
+      "status": "not_found",
+      "url": "https://news.ycombinator.com/user?id=ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Keybase",
+      "status": "found",
+      "url": "https://keybase.io/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Codeforces",
+      "status": "found",
+      "url": "https://codeforces.com/profile/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Chess.com",
+      "status": "found",
+      "url": "https://www.chess.com/member/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Lichess",
+      "status": "found",
+      "url": "https://lichess.org/@/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Steam",
+      "status": "found",
+      "url": "https://steamcommunity.com/id/ivan123",
+      "note": ""
+    },
+    {
+      "platform": "Telegram",
+      "status": "found",
+      "url": "https://t.me/ivan123",
+      "note": ""
+    }
+  ]
+}
