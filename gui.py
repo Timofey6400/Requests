@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 import json
+import queue
+import signal
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
+from string import Template
 
-from PyQt6.QtCore import Qt, QThread, QUrl, pyqtSignal
+from PyQt6.QtCore import QObject, QSettings, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -39,136 +41,196 @@ from PyQt6.QtWidgets import (
 
 import username_search as core
 
-# ------------------------------------------------------------------ стиль ----
+# ------------------------------------------------------------------ темы ----
 
-C_TEXT = "#e6edf3"
-C_MUTED = "#8b949e"
-C_GREEN = "#3fb950"
-C_RED = "#f85149"
-C_ORANGE = "#d29922"
-C_LINK = "#58a6ff"
-
-STATUS_VIEW = {
-    core.FOUND: ("Найден", C_GREEN),
-    core.NOT_FOUND: ("Не найден", C_MUTED),
-    core.UNKNOWN: ("Не удалось проверить", C_ORANGE),
-    core.ERROR: ("Ошибка сети", C_ORANGE),
-    core.SKIPPED: ("Пропущен", "#6e7681"),
+PALETTES = {
+    "dark": {
+        "bg": "#0d1117", "panel": "#161b22", "btn": "#21262d", "btn_hover": "#30363d",
+        "btn_press": "#282e36", "border": "#30363d", "text": "#e6edf3",
+        "muted": "#8b949e", "dim": "#6e7681", "alt": "#11161d", "select": "#1f2a3a",
+        "accent": "#2f81f7", "sel_text": "#1f6feb", "green": "#3fb950", "red": "#f85149",
+        "orange": "#d29922", "link": "#58a6ff",
+        "pri_bg": "#238636", "pri_bd": "#2ea043", "pri_hover": "#2ea043",
+        "pri_dis_bg": "#1a3a24", "pri_text": "#ffffff",
+        "dng_bg": "#3b1219", "dng_bd": "#6e2330", "dng_text": "#ffa198", "dng_hover": "#5a1a24",
+    },
+    "light": {
+        "bg": "#ffffff", "panel": "#f6f8fa", "btn": "#f3f4f6", "btn_hover": "#eaeef2",
+        "btn_press": "#dde2e8", "border": "#d0d7de", "text": "#1f2328",
+        "muted": "#57606a", "dim": "#8c959f", "alt": "#f6f8fa", "select": "#ddf4ff",
+        "accent": "#0969da", "sel_text": "#b6e3ff", "green": "#1a7f37", "red": "#cf222e",
+        "orange": "#9a6700", "link": "#0969da",
+        "pri_bg": "#1f883d", "pri_bd": "#1a7f37", "pri_hover": "#1a7f37",
+        "pri_dis_bg": "#94d3a2", "pri_text": "#ffffff",
+        "dng_bg": "#ffebe9", "dng_bd": "#ffcecb", "dng_text": "#cf222e", "dng_hover": "#ffd8d3",
+    },
 }
 
-QSS = """
-QMainWindow, QWidget { background: #0d1117; color: #e6edf3;
+QSS_TEMPLATE = Template("""
+QMainWindow, QWidget { background: $bg; color: $text;
     font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 13px; }
 QLabel#title { font-size: 20px; font-weight: 700; }
-QLabel#subtitle, QLabel#hint { color: #8b949e; }
-QLineEdit, QSpinBox, QDoubleSpinBox { background: #161b22; border: 1px solid #30363d;
-    border-radius: 8px; padding: 7px 10px; selection-background-color: #1f6feb; }
+QLabel#subtitle, QLabel#hint { color: $muted; }
+QLineEdit, QSpinBox, QDoubleSpinBox { background: $panel; border: 1px solid $border;
+    border-radius: 8px; padding: 7px 10px; selection-background-color: $sel_text; }
 QLineEdit#username { font-size: 15px; padding: 9px 12px; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: #2f81f7; }
-QPushButton { background: #21262d; border: 1px solid #30363d; border-radius: 8px;
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: $accent; }
+QPushButton { background: $btn; border: 1px solid $border; border-radius: 8px;
     padding: 8px 16px; }
-QPushButton:hover { background: #30363d; }
-QPushButton:pressed { background: #282e36; }
-QPushButton:disabled { color: #6e7681; background: #161b22; }
-QPushButton#primary { background: #238636; border-color: #2ea043; color: white;
+QPushButton:hover { background: $btn_hover; }
+QPushButton:pressed { background: $btn_press; }
+QPushButton:disabled { color: $dim; background: $panel; }
+QPushButton#primary { background: $pri_bg; border-color: $pri_bd; color: $pri_text;
     font-weight: 600; padding: 9px 22px; }
-QPushButton#primary:hover { background: #2ea043; }
-QPushButton#primary:disabled { background: #1a3a24; border-color: #1a3a24; color: #6e7681; }
-QPushButton#danger { background: #3b1219; border-color: #6e2330; color: #ffa198; }
-QPushButton#danger:hover { background: #5a1a24; }
-QPushButton#danger:disabled { background: #161b22; border-color: #30363d; color: #6e7681; }
-QTableWidget { background: #0d1117; alternate-background-color: #11161d;
-    border: 1px solid #30363d; border-radius: 10px; outline: 0; }
+QPushButton#primary:hover { background: $pri_hover; }
+QPushButton#primary:disabled { background: $pri_dis_bg; border-color: $pri_dis_bg; color: $dim; }
+QPushButton#danger { background: $dng_bg; border-color: $dng_bd; color: $dng_text; }
+QPushButton#danger:hover { background: $dng_hover; }
+QPushButton#danger:disabled { background: $panel; border-color: $border; color: $dim; }
+QPushButton#theme { padding: 6px 14px; }
+QTableWidget { background: $bg; alternate-background-color: $alt;
+    border: 1px solid $border; border-radius: 10px; outline: 0; }
 QTableWidget::item { padding: 6px 8px; border: none; }
-QTableWidget::item:selected { background: #1f2a3a; color: #e6edf3; }
-QHeaderView::section { background: #161b22; color: #8b949e; border: none;
-    border-bottom: 1px solid #30363d; padding: 9px 8px; font-weight: 600; }
-QProgressBar { background: #161b22; border: 1px solid #30363d; border-radius: 8px;
-    text-align: center; min-height: 18px; color: #e6edf3; }
-QProgressBar::chunk { background: #2f81f7; border-radius: 7px; }
+QTableWidget::item:selected { background: $select; color: $text; }
+QHeaderView::section { background: $panel; color: $muted; border: none;
+    border-bottom: 1px solid $border; padding: 9px 8px; font-weight: 600; }
+QProgressBar { background: $panel; border: 1px solid $border; border-radius: 8px;
+    text-align: center; min-height: 18px; color: $text; }
+QProgressBar::chunk { background: $accent; border-radius: 7px; }
 QCheckBox { spacing: 8px; }
-QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #30363d;
-    border-radius: 4px; background: #161b22; }
-QCheckBox::indicator:checked { background: #2f81f7; border-color: #2f81f7; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid $border;
+    border-radius: 4px; background: $panel; }
+QCheckBox::indicator:checked { background: $accent; border-color: $accent; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-QScrollBar::handle:vertical { background: #30363d; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: $border; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QToolTip { background: #161b22; color: #e6edf3; border: 1px solid #30363d; padding: 4px; }
-"""
+QToolTip { background: $panel; color: $text; border: 1px solid $border; padding: 4px; }
+""")
+
+STATUS_TEXT = {
+    core.FOUND: "Найден",
+    core.NOT_FOUND: "Не найден",
+    core.UNKNOWN: "Не удалось проверить",
+    core.ERROR: "Ошибка сети",
+    core.SKIPPED: "Пропущен",
+}
 
 
 # ---------------------------------------------------------------- воркер ----
 
-class Worker(QThread):
-    """Выполняет проверки в фоне, чтобы окно не зависало."""
+class Worker(QObject):
+    """Выполняет проверки в фоновых потоках, чтобы окно не зависало.
 
-    row_result = pyqtSignal(int, object)       # режим поиска: (строка, core.Result)
+    Потоки «демонические»: они не мешают закрытию программы, поэтому окно
+    закрывается сразу, даже если какие-то запросы ещё в пути.
+    """
+
+    row_result = pyqtSignal(int, object)       # поиск: (строка, core.Result)
     row_test = pyqtSignal(int, object, str)    # самотест: (строка, True/False/None, детали)
     progress = pyqtSignal(int, int)            # (сделано, всего)
-    done = pyqtSignal(bool)                    # True, если остановлено пользователем
+    done = pyqtSignal(bool)                    # True, если остановлено
 
-    def __init__(self, mode, sites, username, workers, timeout, delay, parent=None):
-        super().__init__(parent)
+    def __init__(self, mode, sites, username, workers, timeout, delay):
+        super().__init__()
         self.mode = mode
         self.sites = sites
         self.username = username
         self.workers = workers
         self.timeout = timeout
         self.delay = delay
+
         self._cancel = threading.Event()
+        self._lock = threading.Lock()
+        self._done_sent = False
+        self._finished = 0
+        self._total = 0
+        self._active = 0
+        self._queue: queue.Queue = queue.Queue()
         self.session = None
         self.limiter = None
 
+    # --- управление ---
+    def start(self) -> None:
+        items = list(self.sites.items())
+        self._total = len(items)
+        if not items:
+            self._emit_done_once()
+            return
+        self.session = core.make_session()
+        self.limiter = core.DomainLimiter(self.delay)
+        for i, (name, cfg) in enumerate(items):
+            self._queue.put((i, name, cfg))
+        n = max(1, min(self.workers, self._total))
+        self._active = n
+        for _ in range(n):
+            threading.Thread(target=self._loop, daemon=True).start()
+
     def cancel(self) -> None:
+        """Остановка кнопкой «Стоп»: окно получает сигнал done сразу."""
+        self._cancel.set()
+        self._emit_done_once()
+
+    def shutdown(self) -> None:
+        """Остановка при закрытии окна: ничего не отправляем в интерфейс."""
+        with self._lock:
+            self._done_sent = True
         self._cancel.set()
 
-    # --- задачи для пула потоков ---
-    def _search_job(self, idx, name, cfg):
-        if self._cancel.is_set():
-            return idx, None
-        try:
-            res = core.check_site(self.session, name, cfg, self.username,
-                                  self.timeout, self.limiter)
-        except Exception as e:  # страховка: поток не должен падать молча
-            res = core.Result(name, core.ERROR, cfg.get("url", ""), type(e).__name__)
-        return idx, res
+    def _emit_done_once(self) -> None:
+        with self._lock:
+            if self._done_sent:
+                return
+            self._done_sent = True
+        self.done.emit(self._cancel.is_set())
 
-    def _test_job(self, idx, name, cfg):
-        if self._cancel.is_set():
-            return idx, None
+    # --- задачи ---
+    def _search_job(self, name, cfg):
+        try:
+            return core.check_site(self.session, name, cfg, self.username,
+                                   self.timeout, self.limiter)
+        except Exception as e:  # поток не должен падать молча
+            return core.Result(name, core.ERROR, cfg.get("url", ""), type(e).__name__)
+
+    def _test_job(self, name, cfg):
         if "exists" not in cfg or "missing" not in cfg:
-            return idx, (None, "нет тестовых ников (exists / missing)")
+            return (None, "нет тестовых ников (exists / missing)")
         try:
             a = core.check_site(self.session, name, cfg, cfg["exists"], self.timeout, self.limiter)
             b = core.check_site(self.session, name, cfg, cfg["missing"], self.timeout, self.limiter)
         except Exception as e:
-            return idx, (False, f"исключение: {type(e).__name__}")
+            return (False, f"исключение: {type(e).__name__}")
         ok = a.status == core.FOUND and b.status == core.NOT_FOUND
         details = (f"существующий → {a.status} {a.note}".rstrip()
                    + f"; несуществующий → {b.status} {b.note}".rstrip())
-        return idx, (ok, details)
+        return (ok, details)
 
-    def run(self) -> None:
-        self.session = core.make_session()
-        self.limiter = core.DomainLimiter(self.delay)
-        items = list(self.sites.items())
-        total, finished = len(items), 0
+    def _loop(self) -> None:
         job = self._search_job if self.mode == "search" else self._test_job
         try:
-            with ThreadPoolExecutor(max_workers=self.workers) as pool:
-                futures = [pool.submit(job, i, n, c) for i, (n, c) in enumerate(items)]
-                for fut in as_completed(futures):
-                    idx, payload = fut.result()
-                    finished += 1
-                    if payload is not None:
-                        if self.mode == "search":
-                            self.row_result.emit(idx, payload)
-                        else:
-                            self.row_test.emit(idx, payload[0], payload[1])
-                    self.progress.emit(finished, total)
+            while not self._cancel.is_set():
+                try:
+                    idx, name, cfg = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                payload = job(name, cfg)
+                if self._cancel.is_set():  # после стопа результаты отбрасываем
+                    break
+                with self._lock:
+                    self._finished += 1
+                    finished = self._finished
+                if self.mode == "search":
+                    self.row_result.emit(idx, payload)
+                else:
+                    self.row_test.emit(idx, payload[0], payload[1])
+                self.progress.emit(finished, self._total)
         finally:
-            self.session.close()
-            self.done.emit(self._cancel.is_set())
+            with self._lock:
+                self._active -= 1
+                last = self._active == 0
+            if last:
+                if self.session:
+                    self.session.close()
+                self._emit_done_once()
 
 
 # ----------------------------------------------------------------- окно ----
@@ -180,12 +242,18 @@ class MainWindow(QMainWindow):
         self.resize(900, 680)
         self.setMinimumSize(740, 540)
 
+        self.settings = QSettings("UsernameSearch", "gui")
+        theme = self.settings.value("theme", "dark")
+        self.theme = theme if theme in PALETTES else "dark"
+        self.pal = PALETTES[self.theme]
+
         self.worker: Worker | None = None
         self.mode = "search"
         self.results: list[core.Result | None] = []
         self.last_username = ""
 
         self._build_ui()
+        self._apply_theme(self.theme, save=False)
 
     # --- интерфейс ---
     def _build_ui(self) -> None:
@@ -195,12 +263,23 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(22, 20, 22, 16)
         layout.setSpacing(12)
 
+        # шапка с переключателем темы
+        head = QHBoxLayout()
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
         title = QLabel("Username Search")
         title.setObjectName("title")
         subtitle = QLabel("Поиск аккаунтов по никнейму на разных сайтах")
         subtitle.setObjectName("subtitle")
-        layout.addWidget(title)
-        layout.addWidget(subtitle)
+        titles.addWidget(title)
+        titles.addWidget(subtitle)
+        head.addLayout(titles, 1)
+        self.btn_theme = QPushButton()
+        self.btn_theme.setObjectName("theme")
+        self.btn_theme.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        head.addWidget(self.btn_theme, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(head)
         layout.addSpacing(4)
 
         # строка ввода
@@ -297,6 +376,44 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.btn_export)
         layout.addLayout(bottom)
 
+    # --- тема ---
+    def _toggle_theme(self) -> None:
+        self._apply_theme("light" if self.theme == "dark" else "dark")
+
+    def _apply_theme(self, name: str, save: bool = True) -> None:
+        self.theme = name
+        self.pal = PALETTES[name]
+        QApplication.instance().setStyleSheet(QSS_TEMPLATE.substitute(self.pal))
+        self.btn_theme.setText("☀  Светлая тема" if name == "dark" else "🌙  Тёмная тема")
+        self._recolor_table()
+        if save:
+            self.settings.setValue("theme", name)
+
+    def _color(self, key) -> str:
+        p = self.pal
+        return {
+            core.FOUND: p["green"],
+            core.NOT_FOUND: p["muted"],
+            core.UNKNOWN: p["orange"],
+            core.ERROR: p["orange"],
+            core.SKIPPED: p["dim"],
+            "ok": p["green"],
+            "fail": p["red"],
+        }.get(key, p["muted"])
+
+    def _recolor_table(self) -> None:
+        """Перекрашивает уже заполненную таблицу после смены темы."""
+        for r in range(self.table.rowCount()):
+            status = self.table.item(r, 1)
+            link = self.table.item(r, 2)
+            note = self.table.item(r, 3)
+            if status:
+                status.setForeground(QColor(self._color(status.data(Qt.ItemDataRole.UserRole))))
+            if link and link.text():
+                link.setForeground(QColor(self.pal["link"]))
+            if note:
+                note.setForeground(QColor(self.pal["muted"]))
+
     # --- запуск / остановка ---
     def _start(self, mode: str) -> None:
         if self.worker is not None:
@@ -320,7 +437,7 @@ class MainWindow(QMainWindow):
         self.last_username = username
         self.results = [None] * len(sites)
         self._prepare_table(sites)
-        self.progress.setMaximum(len(sites))
+        self.progress.setMaximum(max(len(sites), 1))
         self.progress.setValue(0)
         self._set_running(True)
         self.lbl_summary.setText(
@@ -330,7 +447,6 @@ class MainWindow(QMainWindow):
         self.worker = Worker(
             mode, sites, username,
             self.sp_workers.value(), self.sp_timeout.value(), self.sp_delay.value(),
-            parent=self,
         )
         self.worker.row_result.connect(self._on_result)
         self.worker.row_test.connect(self._on_test)
@@ -340,9 +456,7 @@ class MainWindow(QMainWindow):
 
     def _stop(self) -> None:
         if self.worker:
-            self.btn_stop.setEnabled(False)
-            self.lbl_summary.setText("Останавливаю…")
-            self.worker.cancel()
+            self.worker.cancel()  # сразу вызывает _on_done(True)
 
     def _set_running(self, running: bool) -> None:
         self.btn_search.setEnabled(not running)
@@ -356,22 +470,23 @@ class MainWindow(QMainWindow):
             self.btn_export.setEnabled(False)
 
     # --- таблица ---
-    @staticmethod
-    def _item(text: str = "", color: str | None = None) -> QTableWidgetItem:
+    def _item(self, text: str = "", key=None) -> QTableWidgetItem:
         it = QTableWidgetItem(text)
         it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-        if color:
-            it.setForeground(QColor(color))
+        it.setData(Qt.ItemDataRole.UserRole, key)
+        it.setForeground(QColor(self._color(key)))
         return it
 
     def _prepare_table(self, sites: dict) -> None:
         self.table.setRowCount(0)
         self.table.setRowCount(len(sites))
         for r, name in enumerate(sites):
-            self.table.setItem(r, 0, self._item(name))
-            self.table.setItem(r, 1, self._item("Ожидание…", C_MUTED))
+            name_item = self._item(name)
+            name_item.setForeground(QColor(self.pal["text"]))
+            self.table.setItem(r, 0, name_item)
+            self.table.setItem(r, 1, self._item("Ожидание…"))
             self.table.setItem(r, 2, self._item())
-            self.table.setItem(r, 3, self._item("", C_MUTED))
+            self.table.setItem(r, 3, self._item())
             self._apply_row_filter(r)
 
     def _apply_row_filter(self, row: int) -> None:
@@ -389,12 +504,13 @@ class MainWindow(QMainWindow):
             self._apply_row_filter(r)
 
     def _on_result(self, row: int, res: core.Result) -> None:
+        if row >= len(self.results):
+            return
         self.results[row] = res
-        text, color = STATUS_VIEW[res.status]
         status = self.table.item(row, 1)
-        status.setText(text)
-        status.setForeground(QColor(color))
+        status.setText(STATUS_TEXT[res.status])
         status.setData(Qt.ItemDataRole.UserRole, res.status)
+        status.setForeground(QColor(self._color(res.status)))
 
         link = self.table.item(row, 2)
         if res.status == core.FOUND:
@@ -402,7 +518,7 @@ class MainWindow(QMainWindow):
             font.setBold(True)
             status.setFont(font)
             link.setText(res.url)
-            link.setForeground(QColor(C_LINK))
+            link.setForeground(QColor(self.pal["link"]))
             lf = QFont(link.font())
             lf.setUnderline(True)
             link.setFont(lf)
@@ -414,16 +530,18 @@ class MainWindow(QMainWindow):
         self.lbl_summary.setText(f"Проверяю @{self.last_username}… найдено: {found}")
 
     def _on_test(self, row: int, ok, details: str) -> None:
+        if row >= self.table.rowCount():
+            return
         if ok is None:
-            text, color = "—", C_MUTED
+            text, key = "—", "skip"
         elif ok:
-            text, color = "OK", C_GREEN
+            text, key = "OK", "ok"
         else:
-            text, color = "FAIL", C_RED
+            text, key = "FAIL", "fail"
         status = self.table.item(row, 1)
         status.setText(text)
-        status.setForeground(QColor(color))
-        status.setData(Qt.ItemDataRole.UserRole, "ok" if ok else "fail")
+        status.setData(Qt.ItemDataRole.UserRole, key)
+        status.setForeground(QColor(self._color(key)))
         self.table.item(row, 3).setText(details)
 
     def _on_cell_clicked(self, row: int, col: int) -> None:
@@ -435,10 +553,7 @@ class MainWindow(QMainWindow):
 
     # --- завершение ---
     def _on_done(self, cancelled: bool) -> None:
-        worker, self.worker = self.worker, None
-        if worker:
-            worker.wait()
-            worker.deleteLater()
+        self.worker = None
         self._set_running(False)
 
         if self.mode == "search":
@@ -451,8 +566,7 @@ class MainWindow(QMainWindow):
             if cancelled:
                 text += " · остановлено"
             self.lbl_summary.setText(text)
-            has_data = bool(done)
-            self.btn_export.setEnabled(has_data)
+            self.btn_export.setEnabled(bool(done))
             self.btn_copy.setEnabled(found > 0)
         else:
             fails = sum(
@@ -494,16 +608,19 @@ class MainWindow(QMainWindow):
         self.lbl_summary.setText(f"Сохранено: {path}")
 
     def closeEvent(self, event) -> None:
+        # Не ждём сетевые запросы: потоки демонические, процесс завершится сразу.
         if self.worker:
-            self.worker.cancel()
-            self.worker.wait()
+            worker, self.worker = self.worker, None
+            worker.shutdown()
         super().closeEvent(event)
 
 
 def main() -> int:
+    # Ctrl+C в терминале сразу завершает программу, без трейсбэка KeyboardInterrupt
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(QSS)
     win = MainWindow()
     win.show()
     return app.exec()
