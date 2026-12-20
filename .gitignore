@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Виртуальное окружение
+venv/
+.venv/
+
+# Сборка .exe (build_exe.bat)
+build/
+dist/
+*.spec
+
+# Результаты поиска (там данные о людях, которых ты искал)
+*.json
+!sites.json
+*.csv
+*.html
+
+# Редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Секреты, если появятся
+.env
